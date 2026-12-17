@@ -1,0 +1,6 @@
+{
+  "name": "应用性能分析平台",
+  "description": "面向HTTP、DNS、SSL及数据库链路的实时应用性能与交易指标分析模块",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
