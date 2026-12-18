@@ -28,9 +28,9 @@ const PROTOCOL_TABS: { id: ProtocolTab; options?: string[] }[] = [
   { id: 'DNS' },
   { id: 'SSL' },
   { id: '数据库', options: DATABASE_OPTIONS },
-  { id: '工控类', options: CATEGORY_PROTOCOL_MAP['工控类'] },
   { id: 'IT 类', options: CATEGORY_PROTOCOL_MAP['IT 类'] },
   { id: '音视频类', options: CATEGORY_PROTOCOL_MAP['音视频类'] },
+  { id: '工控类', options: CATEGORY_PROTOCOL_MAP['工控类'] },
 ];
 
 export default function TopNav({
@@ -229,37 +229,6 @@ export default function TopNav({
           })}
         </div>
 
-        {/* Scheme Switcher: 方案一 (应用 -> 链路) / 方案二 (链路 -> 应用) */}
-        <div
-          role="group"
-          aria-label="筛选方案切换"
-          className="flex items-center bg-[#F2F3F5] p-[2px] rounded-[4px] border border-[#E5E6EB] shrink-0"
-        >
-          <button
-            type="button"
-            onClick={() => onChangeFilterScheme('scheme1')}
-            title="方案一：先选应用，自动关联所在接口与链路"
-            className={`px-2.5 py-[3px] text-[12px] rounded-[3px] whitespace-nowrap transition-colors cursor-pointer ${
-              filterScheme === 'scheme1'
-                ? 'bg-white text-[#2B85FF] font-medium shadow-2xs'
-                : 'text-[#4E5969] hover:text-[#1D2129]'
-            }`}
-          >
-            方案一
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeFilterScheme('scheme2')}
-            title="方案二：先选链路过滤，再查看对应包含的应用"
-            className={`px-2.5 py-[3px] text-[12px] rounded-[3px] whitespace-nowrap transition-colors cursor-pointer ${
-              filterScheme === 'scheme2'
-                ? 'bg-white text-[#2B85FF] font-medium shadow-2xs'
-                : 'text-[#4E5969] hover:text-[#1D2129]'
-            }`}
-          >
-            方案二
-          </button>
-        </div>
       </div>
     </div>
   );

@@ -46,9 +46,8 @@ const METRIC_META: {
 
 const ANALYSIS_MODES: AnalysisMode[] = ['指标分析', '状态码分析'];
 
-const DEFAULT_APPS = ['HTTP1', 'HTTP2'];
-// 默认链路选择为全部 (empty array represents 全部)
-const DEFAULT_LINKS: string[] = [];
+const DEFAULT_APPS = ['HTTP1'];
+const DEFAULT_LINKS = getAssociatedLinksForApps(DEFAULT_APPS);
 const SCHEME2_DEFAULT_LINKS: string[] = [];
 const SCHEME2_DEFAULT_APPS: string[] = [];
 
@@ -89,6 +88,12 @@ export default function App() {
   }, []);
 
   const handleSelectProtocol = (tab: ProtocolTab, subProtocol?: string) => {
+    if (tab !== activeProtocol) {
+      const apps = tab === 'DNS' ? ['DNS_L7'] : tab === 'HTTP' ? DEFAULT_APPS : [];
+      handleChangeApps(apps);
+      setFieldFilters([]);
+      setFourTupleFilter(null);
+    }
     setActiveProtocol(tab);
     let resolvedSub = subProtocol ?? '';
     if (!resolvedSub) {
@@ -123,7 +128,7 @@ export default function App() {
       setAppliedApps(nextApps);
       return;
     }
-    const nextLinks = nextApps.length > 0 ? getAssociatedLinksForApps(nextApps) : [];
+    const nextLinks = getAssociatedLinksForApps(nextApps);
     setDraftApps(nextApps);
     setDraftLinks(nextLinks);
     setAppliedApps(nextApps);
@@ -147,16 +152,17 @@ export default function App() {
   };
 
   const handleReset = () => {
+    const resetApps = activeProtocol === 'DNS' ? ['DNS_L7'] : activeProtocol === 'HTTP' ? DEFAULT_APPS : [];
     if (filterScheme === 'scheme2') {
       setDraftLinks(SCHEME2_DEFAULT_LINKS);
       setAppliedLinks(SCHEME2_DEFAULT_LINKS);
       setDraftApps(SCHEME2_DEFAULT_APPS);
       setAppliedApps(SCHEME2_DEFAULT_APPS);
     } else {
-      setDraftApps(DEFAULT_APPS);
-      setDraftLinks(DEFAULT_LINKS);
-      setAppliedApps(DEFAULT_APPS);
-      setAppliedLinks(DEFAULT_LINKS);
+      setDraftApps(resetApps);
+      setDraftLinks(getAssociatedLinksForApps(resetApps));
+      setAppliedApps(resetApps);
+      setAppliedLinks(getAssociatedLinksForApps(resetApps));
     }
     setFieldFilters([]);
     setFourTupleFilter(null);
@@ -265,7 +271,7 @@ export default function App() {
 
             <main className="flex-1 px-4 py-3.5 space-y-4 overflow-y-auto bg-[#FFFFFF]">
               {/* Filter Bar (方案一: 应用 <-> 链路; 方案二: 链路 -> 应用) */}
-              <FilterBar
+              <FilterBar protocol={selectedSubProtocol || activeProtocol}
                 filterScheme={filterScheme}
                 selectedApps={draftApps}
                 onChangeApps={handleChangeApps}
@@ -273,7 +279,7 @@ export default function App() {
                 onChangeLinks={handleChangeLinks}
                 onQuery={handleQuery}
                 onReset={handleReset}
-                showFieldFilter={activeSubTab === '应用会话' || activeSubTab === '会话追踪'}
+                showFieldFilter={['应用会话','会话追踪','URL分析','域名统计','域名分析'].includes(activeSubTab)}
                 fieldFilters={fieldFilters}
                 onChangeFieldFilters={setFieldFilters}
                 fourTupleFilter={fourTupleFilter}

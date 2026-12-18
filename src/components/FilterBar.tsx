@@ -29,6 +29,7 @@ import {
 } from '../data/analyticsData';
 
 interface FilterBarProps {
+  protocol: string;
   filterScheme?: FilterScheme;
   selectedApps: string[];
   onChangeApps: (apps: string[]) => void;
@@ -378,6 +379,7 @@ const EMPTY_FOUR_TUPLE: FourTupleFilter = {
 };
 
 export default function FilterBar({
+  protocol,
   filterScheme = 'scheme1',
   selectedApps,
   onChangeApps,
@@ -394,15 +396,7 @@ export default function FilterBar({
   const [openDropdown, setOpenDropdown] = useState<
     'apps' | 'links' | 'field-list' | 'four-tuple' | 'field-editor' | null
   >(null);
-  const [expandedCategories, setExpandedCategories] = useState<Record<LinkCategory, boolean>>({
-    interface: false,
-    vlan: false,
-    site: false,
-  });
-  const [linkViewFilter, setLinkViewFilter] = useState<'all' | 'selected' | 'unselected'>('all');
-  const [linkSelectMode, setLinkSelectMode] = useState<'multi' | 'single'>('multi');
-  const [modeMenuOpen, setModeMenuOpen] = useState(false);
-
+  const [expanded, setExpanded] = useState('接口');
   const [editingField, setEditingField] = useState<FieldFilterDefinition | null>(null);
   const [draftOperator, setDraftOperator] = useState('=');
   const [draftValue, setDraftValue] = useState('');
@@ -415,19 +409,12 @@ export default function FilterBar({
     const handleOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpenDropdown(null);
-        setModeMenuOpen(false);
+
       }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
-
-  useEffect(() => {
-    setOpenDropdown(null);
-    setModeMenuOpen(false);
-    setLinkViewFilter('all');
-    setLinkSelectMode('multi');
-  }, [filterScheme]);
 
   const associatedInterfaces = useMemo(
     () => getAssociatedLinksForApps(selectedApps),
@@ -442,67 +429,59 @@ export default function FilterBar({
     [filterScheme, selectedApps]
   );
 
-  const availableAppOptions = useMemo(
-    () =>
-      filterScheme === 'scheme2'
-        ? getAppsForSelectedLinks(selectedLinks)
-        : AVAILABLE_APPS,
-    [filterScheme, selectedLinks]
-  );
-
-  const toggleApp = (app: string) => {
-    const nextApps = selectedApps.includes(app)
-      ? selectedApps.filter((a) => a !== app)
-      : [...selectedApps, app];
-    onChangeApps(nextApps);
+  const [appMode, setAppMode] = useState('应用');
+  const [group, setGroup] = useState('');
+  const [linkGroup, setLinkGroup] = useState('');
+  // Keep the original sample IDs for session, metric and interface lookups.
+  const labels: Record<string, string> = {
+    HTTP1: 'IPV6_HTTP', HTTP3: 'IPV4_HTTP', 'Gateway-API': 'NPM_Pilot', 'Order-Core': '订单服务_HTTP',
   };
-
-  const toggleCategorySection = (category: LinkCategory) => {
-    setExpandedCategories((prev) => ({
-      ...prev,
-      [category]: !prev[category],
-    }));
+  const memberLabel = (id: string) => labels[id] ?? id;
+  const groupApps: Record<string, Record<string, string[]>> = {
+    'NPM Pilot': { HTTP: ['HTTP1','HTTP2','HTTP3','Gateway-API'], DNS: ['DNS_L7','DNS TCP'], FTP: ['FTP_CONTROL','FTP_DATA'] },
+    '应用组4v6': { HTTP: ['HTTP1','HTTP3'], DNS: ['DNS','DNS TCP'] },
+    'test1111': { FTP: ['FTP-594B'] },
+    '阿龙的应用分析组测试10': { HTTP: ['Gateway-API','Order-Core'] },
+    '阿龙的应用分析组测试9': { HTTP: ['HTTP3'] },
+    '阿龙的应用分析组测试8': { DNS: ['DNS2','DNS_L7'] },
+    '阿龙的应用分析组测试7': { FTP: ['FTP_CONTROL','FTP_DATA'] },
+    '阿龙的应用分析组测试6': { DNS: ['DNS_tcp','DNS检测'] },
+    '阿龙的应用分析组测试5': { Elasticsearch: ['ES'] },
   };
-
-  // Scheme 1 & Scheme 2: Multi-select within the same category (no cross-category mixing);
-  // Scheme 2 also supports switching to single-select via 模式 menu
-  const toggleLinkItem = (item: LinkOptionItem) => {
-    const isAlreadyChecked = selectedLinks.includes(item.name);
-
-    if (filterScheme === 'scheme2' && linkSelectMode === 'single') {
-      onChangeLinks(isAlreadyChecked ? [] : [item.name]);
-      return;
-    }
-
-    const sameCategoryLinks = selectedLinks.filter(
-      (link) => getLinkCategory(link) === item.category
-    );
-
-    if (isAlreadyChecked) {
-      onChangeLinks(sameCategoryLinks.filter((l) => l !== item.name));
-    } else {
-      onChangeLinks([...sameCategoryLinks, item.name]);
-    }
+  const membersFor = (name: string) => groupApps[name]?.[protocol] ?? [];
+  const grouped = appMode === '应用分析组';
+  const displayApps = grouped ? [group] : selectedApps;
+  const protocolApps = new Set(Object.keys(groupApps).flatMap(membersFor));
+  const availableAppOptions = grouped ? Object.keys(groupApps) : AVAILABLE_APPS.filter(id => protocolApps.has(id));
+  const optionLabel = (id: string) => grouped ? id : memberLabel(id);
+  const members = membersFor(group);
+  const lastProtocol = useRef(protocol);
+  useEffect(() => {
+    if (lastProtocol.current === protocol) return;
+    lastProtocol.current = protocol;
+    setOpenDropdown(null);
+    setLinkGroup('');
+    setExpanded('接口');
+    onChangeApps(grouped ? members.slice(0, 1) : protocol === "HTTP" ? ["HTTP1"] : protocol === "DNS" ? ["DNS_L7"] : []);
+  }, [protocol, grouped, members, onChangeApps]);
+  const toggleApp = (name: string) => {
+    setGroup(grouped ? name : '');
+    setLinkGroup('');
+    setExpanded('接口');
+    onChangeApps(grouped ? membersFor(name).slice(0, 1) : [name]);
+    setOpenDropdown(null);
   };
-
-  // Category-level checkbox replaces any other category's selection (cannot mix across types)
-  const toggleLinkCategory = (items: LinkOptionItem[]) => {
-    if (items.length === 0) return;
-    const itemNames = items.map((i) => i.name);
-    const selectedSet = new Set(selectedLinks);
-    const allSelected = itemNames.every((name) => selectedSet.has(name));
-
-    if (linkSelectMode === 'single') {
-      setLinkSelectMode('multi');
-    }
-
-    if (allSelected) {
-      onChangeLinks([]);
-    } else {
-      onChangeLinks(itemNames);
-    }
+  const toggleMember = (name: string) => {
+    const next = selectedApps.includes(name)
+      ? selectedApps.filter(app => app !== name)
+      : [...selectedApps, name];
+    if (next.length) onChangeApps(next);
   };
-
+  const resetSelectors = () => {
+    setAppMode('应用'); setGroup(''); setExpanded('接口'); setLinkGroup('');
+    setOpenDropdown(null); onReset();
+  };
+  const selectorStyle = 'w-[106px] shrink-0 bg-[#EFEFEF] border-r border-[#DCE1EA] rounded-l-[3px] text-center text-[12px] text-[#4E5969] cursor-pointer';
   const handleSelectFieldFromMenu = (def: FieldFilterDefinition) => {
     setEditingField(def);
     setDraftOperator(def.operators[0] ?? '=');
@@ -549,9 +528,9 @@ export default function FilterBar({
             : 'border-[#DCE1EA] hover:border-[#B6C0D0]'
         }`}
       >
-        <span className="w-[84px] shrink-0 bg-[#EFEFEF] border-r border-[#DCE1EA] rounded-l-[3px] flex items-center justify-center text-[12px] text-[#4E5969] whitespace-nowrap">
-          应用
-        </span>
+        <select aria-label="应用维度" className={selectorStyle} value={appMode} onChange={e => {
+          setAppMode(e.target.value); setGroup(''); setLinkGroup(''); onChangeApps([]); setOpenDropdown(null);
+        }}><option>应用</option><option>应用分析组</option></select>
         <div
           role="button"
           tabIndex={0}
@@ -564,28 +543,7 @@ export default function FilterBar({
           }}
           className="flex-1 px-2 flex items-center justify-between gap-2 min-w-0 cursor-pointer"
         >
-          <ResponsiveTagList
-            items={selectedApps}
-            variant="app"
-            placeholder={
-              filterScheme === 'scheme2' ? (
-                selectedLinks.length > 0 ? (
-                  <span className="text-[12px] text-[#86909C] px-1 truncate">
-                    请选择应用（可选 {availableAppOptions.length} 项：
-                    {availableAppOptions.slice(0, 3).join('、')}
-                    {availableAppOptions.length > 3 ? ' 等' : ''}）
-                  </span>
-                ) : (
-                  <span className="text-[12px] text-[#86909C] px-1 truncate">
-                    请先选择链路，或直接选择应用
-                  </span>
-                )
-              ) : (
-                <span className="text-[12px] text-[#86909C] px-1">请选择应用</span>
-              )
-            }
-            onRemove={(app) => onChangeApps(selectedApps.filter((a) => a !== app))}
-          />
+          <span className="truncate text-xs text-[#1D2129]">{displayApps[0] ? optionLabel(displayApps[0]) : '请选择' + appMode}</span>
           <ChevronDown
             className={`w-3.5 h-3.5 text-[#86909C] shrink-0 transition-transform duration-150 ${
               openDropdown === 'apps' ? 'rotate-180' : ''
@@ -595,7 +553,7 @@ export default function FilterBar({
       </div>
 
       {openDropdown === 'apps' && (
-        <div className="absolute left-[84px] right-0 top-[35px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-lg max-h-[290px] overflow-y-auto z-30">
+        <div className="absolute left-[106px] right-0 top-[35px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-lg max-h-[290px] overflow-y-auto z-30">
           {filterScheme === 'scheme2' && (
             <div className="px-3.5 py-2 border-b border-[#EAEDF3] bg-[#F7F8FA] flex items-center justify-between gap-2 sticky top-0 z-10 text-[11.5px]">
               <span className="text-[#4E5969] truncate">
@@ -623,10 +581,10 @@ export default function FilterBar({
           )}
           <div className="py-1">
             {availableAppOptions.length === 0 ? (
-              <div className="px-3.5 py-3 text-[12px] text-[#86909C]">当前链路下暂无绑定应用</div>
+              <div className="px-3.5 py-3 text-[12px] text-[#86909C]">当前分类暂无 {protocol} 应用</div>
             ) : (
               availableAppOptions.map((app) => {
-                const checked = selectedApps.includes(app);
+                const checked = displayApps.includes(app);
                 return (
                   <button
                     key={app}
@@ -638,7 +596,7 @@ export default function FilterBar({
                         : 'text-[#4E5969] hover:bg-[#F5F7FA] hover:text-[#1D2129]'
                     }`}
                   >
-                    <span className="truncate">{app}</span>
+                    <span className="truncate">{optionLabel(app)}</span>
                     {checked && <Check className="w-3.5 h-3.5 text-[#2B85FF] shrink-0" />}
                   </button>
                 );
@@ -650,15 +608,21 @@ export default function FilterBar({
     </div>
   );
 
-  const linkCategories: {
-    key: LinkCategory;
-    label: string;
-    items: LinkOptionItem[];
-  }[] = [
-    { key: 'interface', label: '接口', items: categorizedLinks.interfaces },
-    { key: 'vlan', label: 'Vlan虚链路', items: categorizedLinks.vlans },
-    { key: 'site', label: '站点虚链路', items: categorizedLinks.sites },
-  ];
+  const categories = ['接口', 'VLAN虚链路', '接口分析组', 'VLAN分析组'].map((label, index) => {
+    const vlan = index % 2 === 1;
+    const single = index >= 2;
+    const options = new Map<string,string[]>();
+    const items = single && vlan
+      ? getAllLinkOptionsByCategory().vlans.filter(item =>
+          item.name.endsWith('/接口1/DataCenter-SH') && !item.name.startsWith('V16777215/'))
+      : vlan ? categorizedLinks.vlans : categorizedLinks.interfaces;
+    for (const item of items) options.set(item.name, [item.name]);
+    return {label, single, vlan, options};
+  });
+  const chooseLinks = (names: string[], group = '') => {
+    setLinkGroup(group);
+    onChangeLinks(names);
+  };
 
   const linkSelector = (
     <div className={showFieldFilter ? 'col-span-12 lg:col-span-6 relative' : 'flex-1 min-w-[260px] relative'}>
@@ -669,9 +633,7 @@ export default function FilterBar({
             : 'border-[#DCE1EA] hover:border-[#B6C0D0]'
         }`}
       >
-        <span className="w-[84px] shrink-0 bg-[#EFEFEF] border-r border-[#DCE1EA] rounded-l-[3px] flex items-center justify-center text-[12px] text-[#4E5969] whitespace-nowrap">
-          链路
-        </span>
+        <span className={selectorStyle + ' flex items-center justify-center'} onClick={() => setOpenDropdown(openDropdown === 'links' ? null : 'links')}>链路</span>
         <div
           role="button"
           tabIndex={0}
@@ -685,7 +647,7 @@ export default function FilterBar({
           className="flex-1 px-2 flex items-center justify-between gap-2 min-w-0 cursor-pointer"
         >
           <ResponsiveTagList
-            items={selectedLinks}
+            items={linkGroup ? [linkGroup] : selectedLinks}
             variant="link"
             placeholder={
               filterScheme === 'scheme2' ? (
@@ -694,7 +656,7 @@ export default function FilterBar({
                 <span className="text-[12px] text-[#1D2129] px-1">全部</span>
               )
             }
-            onRemove={(link) => onChangeLinks(selectedLinks.filter((l) => l !== link))}
+            onRemove={(link) => linkGroup ? (setLinkGroup(''), onChangeLinks([])) : onChangeLinks(selectedLinks.filter((l) => l !== link))}
           />
           <ChevronDown
             className={`w-3.5 h-3.5 text-[#86909C] shrink-0 transition-transform duration-150 ${
@@ -705,299 +667,77 @@ export default function FilterBar({
       </div>
 
       {openDropdown === 'links' && (
-        <div className="absolute left-[84px] right-0 top-[35px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-lg max-h-[390px] overflow-y-auto z-30">
-          {filterScheme === 'scheme2' ? (
-            /* Scheme 2 Toolbar: 已选 | 未选 | 清除  +  模式 v */
-            <div className="px-3.5 py-2 bg-[#F5F7FA] border-b border-[#E8ECF2] flex items-center justify-between gap-2 sticky top-0 z-20">
-              <div className="flex items-center gap-2.5 text-[12px]">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLinkViewFilter((prev) => (prev === 'selected' ? 'all' : 'selected'))
-                  }
-                  className={`flex items-center gap-1 cursor-pointer transition-colors ${
-                    linkViewFilter === 'selected'
-                      ? 'text-[#2B85FF] font-medium'
-                      : 'text-[#6E7A8E] hover:text-[#1D2129]'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>已选</span>
-                </button>
-                <span className="text-[#DCE1EA]">|</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLinkViewFilter((prev) => (prev === 'unselected' ? 'all' : 'unselected'))
-                  }
-                  className={`flex items-center gap-1 cursor-pointer transition-colors ${
-                    linkViewFilter === 'unselected'
-                      ? 'text-[#2B85FF] font-medium'
-                      : 'text-[#6E7A8E] hover:text-[#1D2129]'
-                  }`}
-                >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>未选</span>
-                </button>
-                <span className="text-[#DCE1EA]">|</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeLinks([]);
-                    if (linkViewFilter === 'selected') setLinkViewFilter('all');
-                  }}
-                  className="flex items-center gap-1 text-[#6E7A8E] hover:text-[#1D2129] cursor-pointer transition-colors"
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                  <span>清除</span>
-                </button>
-              </div>
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setModeMenuOpen((o) => !o);
-                  }}
-                  className={`flex items-center gap-1 text-[12px] cursor-pointer transition-colors ${
-                    modeMenuOpen ? 'text-[#2B85FF]' : 'text-[#6E7A8E] hover:text-[#1D2129]'
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  <span>{linkSelectMode === 'single' ? '单选模式' : '多选模式'}</span>
-                  <ChevronDown
-                    className={`w-3 h-3 transition-transform duration-150 ${
-                      modeMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {modeMenuOpen && (
-                  <div className="absolute right-0 top-[26px] w-[140px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-md py-1 z-30">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLinkSelectMode('multi');
-                        setModeMenuOpen(false);
-                      }}
-                      className={`w-full px-3 py-1.5 text-[12px] flex items-center justify-between cursor-pointer ${
-                        linkSelectMode === 'multi'
-                          ? 'bg-[#F0F7FF] text-[#2B85FF] font-medium'
-                          : 'text-[#4E5969] hover:bg-[#F5F7FA]'
-                      }`}
-                    >
-                      <span>同类型多选</span>
-                      {linkSelectMode === 'multi' && <Check className="w-3 h-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLinkSelectMode('single');
-                        if (selectedLinks.length > 1) {
-                          onChangeLinks([selectedLinks[0]]);
-                        }
-                        setModeMenuOpen(false);
-                      }}
-                      className={`w-full px-3 py-1.5 text-[12px] flex items-center justify-between cursor-pointer ${
-                        linkSelectMode === 'single'
-                          ? 'bg-[#F0F7FF] text-[#2B85FF] font-medium'
-                          : 'text-[#4E5969] hover:bg-[#F5F7FA]'
-                      }`}
-                    >
-                      <span>单选模式</span>
-                      {linkSelectMode === 'single' && <Check className="w-3 h-3" />}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            /* Scheme 1 Header: Default "全部" option + bound interface summary */
-            <div className="px-3.5 py-2 border-b border-[#EAEDF3] flex items-center justify-between gap-2 bg-white sticky top-0 z-10">
-              <button
-                type="button"
-                onClick={() => onChangeLinks([])}
-                className={`flex items-center gap-2 text-[12.5px] cursor-pointer transition-colors ${
-                  selectedLinks.length === 0
-                    ? 'text-[#2B85FF] font-medium'
-                    : 'text-[#4E5969] hover:text-[#1D2129]'
-                }`}
-              >
-                <span>全部</span>
-                {selectedLinks.length === 0 && <Check className="w-3.5 h-3.5 text-[#2B85FF]" />}
+        <div className="absolute left-0 right-0 top-[35px] bg-white border border-[#E5E6EB] rounded shadow-lg max-h-[410px] overflow-y-auto z-30 text-xs">
+          <div className="flex justify-between gap-3 items-center px-3 h-9">
+            <button className="flex items-center gap-2 shrink-0" onClick={() => chooseLinks([])}>全部{!selectedLinks.length && <Check size={14}/>}</button>
+            {associatedInterfaces.length > 0 && <button className="truncate text-[#2B85FF]" onClick={() => chooseLinks(associatedInterfaces)}>应用接口：{associatedInterfaces.join('、')}</button>}
+          </div>
+          {categories.map(({label, single, vlan, options}) => (
+            <div key={label}>
+              <button aria-expanded={expanded === label} className="w-full flex justify-between items-center px-3 h-9 bg-[#EDF1F7] text-[#4E5969]" onClick={() => setExpanded(expanded === label ? '' : label)}>
+                <span>{label} ({options.size}条)</span>
+                <span className="flex items-center gap-2">{single ? '单选' : '多选'}<ChevronDown size={14} className={expanded === label ? 'rotate-180' : ''}/></span>
               </button>
-              {selectedApps.length > 0 && associatedInterfaces.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onChangeLinks(associatedInterfaces)}
-                  className="text-[11.5px] text-[#2B85FF] hover:underline cursor-pointer truncate max-w-[260px]"
-                  title={`选中应用绑定接口：${associatedInterfaces.join('、')}`}
-                >
-                  应用接口: {associatedInterfaces.join('、')}
-                </button>
-              )}
+              {expanded === label && Array.from(options).map(([name, members]) => {
+                const checked = single ? linkGroup === name : !linkGroup && selectedLinks.includes(name);
+                if (single) return (
+                  <button key={name} role="radio" aria-checked={checked} title={name}
+                    className={'flex w-full items-center h-[34px] gap-[6px] px-3 text-left text-[12px] text-[#333333] hover:bg-[#F5F7FA] ' + (checked ? 'bg-[#F5F7FA]' : 'bg-white')}
+                    onClick={() => { chooseLinks(members, name); setOpenDropdown(null); }}>
+                    {vlan ? <VlanLinkIcon/> : <InterfaceIcon/>}
+                    <span className="flex-1 truncate">{name}</span>
+                    {checked && <Check size={14} color="#2B85FF"/>}
+                  </button>
+                );
+                return <button key={name} role="checkbox" aria-checked={checked}
+                  title={members.join('、')} className={'w-full flex items-center gap-2 text-left px-3 py-2.5 border-b border-[#F2F3F5] hover:bg-blue-50 ' + (checked ? 'bg-[#F0F6FF] text-[#2B85FF]' : 'text-[#4E5969]')}
+                  onClick={() => {
+                    const current = linkGroup ? [] : selectedLinks.filter(n => options.has(n));
+                    chooseLinks(checked ? current.filter(n => n !== name) : [...current, name]);
+                  }}>
+                  <span className={'w-3.5 h-3.5 border flex items-center justify-center shrink-0 rounded-sm ' + (checked ? 'bg-[#2B85FF] border-[#2B85FF] text-white' : 'border-[#B6C0D0]')}>{checked && <Check size={12}/>}</span>
+                  <span className="flex-1 truncate">{name}</span>
+                  {associatedInterfaces.includes(name) && <span className="text-[#86909C]">已绑定应用</span>}
+                </button>;
+              })}
             </div>
-          )}
-
-          {/* 3 Accordion Categories: 接口, Vlan虚链路, 站点虚链路 */}
-          {linkCategories.map((cat) => {
-            const isExpanded = expandedCategories[cat.key];
-            const selectedSet = new Set(selectedLinks);
-            const selectedInCat = cat.items.filter((i) => selectedSet.has(i.name)).length;
-            const allCatSelected = cat.items.length > 0 && selectedInCat === cat.items.length;
-            const partialCatSelected = selectedInCat > 0 && !allCatSelected;
-
-            const visibleItems =
-              filterScheme === 'scheme2'
-                ? cat.items.filter((i) => {
-                    if (linkViewFilter === 'selected') return selectedSet.has(i.name);
-                    if (linkViewFilter === 'unselected') return !selectedSet.has(i.name);
-                    return true;
-                  })
-                : cat.items;
-
-            return (
-              <div key={cat.key}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => toggleCategorySection(cat.key)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      toggleCategorySection(cat.key);
-                    }
-                  }}
-                  className={`w-full px-3.5 py-2.5 flex items-center justify-between text-[12.5px] transition-colors cursor-pointer ${
-                    filterScheme === 'scheme2'
-                      ? 'bg-white hover:bg-[#F5F7FA] border-b border-[#F0F2F5] text-[#3E4C63]'
-                      : 'bg-[#F5F7FA] hover:bg-[#EDF1F7] border-b border-[#E8ECF2] text-[#3E4C63]'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    {filterScheme === 'scheme2' && linkSelectMode === 'multi' && (
-                      <TriCheckbox
-                        checked={allCatSelected}
-                        indeterminate={partialCatSelected}
-                        onToggle={() => toggleLinkCategory(cat.items)}
-                        ariaLabel={`全选${cat.label}`}
-                      />
-                    )}
-                    <span>
-                      {cat.label} ({visibleItems.length}条)
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-2 shrink-0">
-                    {filterScheme === 'scheme2' && selectedInCat > 0 && (
-                      <span className="text-[11px] text-[#2B85FF] font-medium">
-                        已选 {selectedInCat} 项
-                      </span>
-                    )}
-                    {isExpanded ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-[#6E7A8E] shrink-0" />
-                    ) : (
-                      <ChevronUp className="w-3.5 h-3.5 text-[#6E7A8E] shrink-0" />
-                    )}
-                  </span>
-                </div>
-
-                {isExpanded && (
-                  <div className="bg-white divide-y divide-[#F5F7FA]">
-                    {visibleItems.length === 0 ? (
-                      <div className="px-4 py-3 text-[12px] text-[#86909C]">
-                        {filterScheme === 'scheme2'
-                          ? linkViewFilter === 'selected'
-                            ? `暂无已选${cat.label}`
-                            : linkViewFilter === 'unselected'
-                              ? `暂无未选${cat.label}`
-                              : `暂无${cat.label}`
-                          : `当前所选应用所在接口暂无${cat.label}`}
-                      </div>
-                    ) : (
-                      visibleItems.map((item) => {
-                        const checked = selectedLinks.includes(item.name);
-                        const isAppBoundIface =
-                          filterScheme === 'scheme1' &&
-                          cat.key === 'interface' &&
-                          associatedInterfaces.includes(item.name);
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => toggleLinkItem(item)}
-                            className={`w-full ${
-                              filterScheme === 'scheme2' ? 'pl-6 pr-3.5' : 'px-3.5'
-                            } py-2 text-[12.5px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              checked
-                                ? 'bg-[#F0F7FF] text-[#1D2129] font-medium'
-                                : 'text-[#3F4856] hover:bg-[#F5F7FA] hover:text-[#1D2129]'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              {filterScheme === 'scheme2' &&
-                                (linkSelectMode === 'single' ? (
-                                  <span
-                                    className={`w-[14px] h-[14px] rounded-full border flex items-center justify-center shrink-0 ${
-                                      checked
-                                        ? 'border-[#2B85FF] bg-white'
-                                        : 'border-[#C9CDD4] bg-white'
-                                    }`}
-                                  >
-                                    {checked && (
-                                      <span className="w-[7px] h-[7px] rounded-full bg-[#2B85FF]" />
-                                    )}
-                                  </span>
-                                ) : (
-                                  <span
-                                    className={`w-[14px] h-[14px] rounded-[2px] border flex items-center justify-center shrink-0 ${
-                                      checked
-                                        ? 'bg-[#2B85FF] border-[#2B85FF] text-white'
-                                        : 'bg-white border-[#C9CDD4]'
-                                    }`}
-                                  >
-                                    {checked && <Check className="w-[10px] h-[10px] stroke-[3]" />}
-                                  </span>
-                                ))}
-                              <CategoryItemIcon category={cat.key} />
-                              <span className="truncate">{item.name}</span>
-                            </span>
-                            <span className="flex items-center gap-1.5 shrink-0">
-                              {isAppBoundIface && !checked && (
-                                <span className="text-[11px] text-[#86909C]">已绑定应用</span>
-                              )}
-                              {filterScheme === 'scheme1' && checked && (
-                                <Check className="w-3.5 h-3.5 text-[#2B85FF]" />
-                              )}
-                            </span>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          ))}
         </div>
       )}
     </div>
   );
 
-  const primarySelectors =
-    filterScheme === 'scheme2' ? (
-      <>
-        {linkSelector}
-        {appSelector}
-      </>
-    ) : (
-      <>
-        {appSelector}
-        {linkSelector}
-      </>
-    );
+  const memberSelector = (
+    <div className={showFieldFilter ? 'col-span-12 lg:col-span-6 relative' : 'flex-1 min-w-[260px] relative'}>
+      <div className={'flex h-[32px] border rounded-[4px] bg-white ' + (openDropdown === 'links' ? 'border-[#2B85FF]' : 'border-[#DCE1EA]')}>
+        <span className={selectorStyle + ' flex items-center justify-center'}>应用</span>
+        <button type="button" aria-label="组内应用" aria-expanded={openDropdown === 'links'} disabled={!members.length}
+          onClick={() => setOpenDropdown(openDropdown === 'links' ? null : 'links')}
+          className="flex flex-1 items-center justify-between min-w-0 gap-2 px-3 text-xs disabled:text-[#86909C]">
+          <span className="truncate">{!group ? '请先选择应用分析组' : members.length ? selectedApps.map(memberLabel).join('、') : '该组暂无 ' + protocol + ' 应用'}</span>
+          <ChevronDown size={14} className="shrink-0 text-[#86909C]"/>
+        </button>
+      </div>
+      {members.length > 0 && openDropdown === 'links' && (
+        <div className="absolute left-[106px] right-0 top-[35px] bg-white border border-[#E5E6EB] rounded shadow-lg z-30 text-xs py-1">
+          <div className="flex justify-between px-3 py-2 text-[#86909C]">
+            <span>已选 {selectedApps.length} / {members.length}，至少选择一个应用</span>
+            <button className="text-[#2B85FF]" onClick={() => onChangeApps([...members])}>全选</button>
+          </div>
+          {members.map(name => {
+            const checked = selectedApps.includes(name);
+            return <button key={name} role="checkbox" aria-checked={checked} disabled={checked && selectedApps.length === 1}
+              onClick={() => toggleMember(name)} className="flex items-center gap-2 w-full px-3 py-2 hover:bg-blue-50">
+              <span className={'w-3.5 h-3.5 border rounded-sm ' + (checked ? 'bg-[#2B85FF] border-[#2B85FF] text-white' : 'border-[#B6C0D0]')}>
+                {checked && <Check size={12}/>}
+              </span>{memberLabel(name)}
+            </button>;
+          })}
+        </div>
+      )}
+    </div>
+  );
+  const primarySelectors = <>{appSelector}{grouped ? memberSelector : linkSelector}</>;
 
   if (!showFieldFilter) {
     return (
@@ -1014,7 +754,7 @@ export default function FilterBar({
           </button>
           <button
             type="button"
-            onClick={onReset}
+            onClick={resetSelectors}
             className="h-[32px] px-4 bg-[#EBEEF3] hover:bg-[#E0E4EC] active:bg-[#D5DAE4] text-[#1D2129] text-[12px] font-medium rounded-[4px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <RotateCw className="w-3.5 h-3.5" />
@@ -1118,7 +858,7 @@ export default function FilterBar({
 
           {/* Field Selection Menu (Image 3 & 4) */}
           {openDropdown === 'field-list' && (
-            <div className="absolute left-[84px] top-[35px] w-[220px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-lg py-1 max-h-[320px] overflow-y-auto z-30">
+            <div className="absolute left-[106px] top-[35px] w-[220px] bg-white border border-[#E5E6EB] rounded-[4px] shadow-lg py-1 max-h-[320px] overflow-y-auto z-30">
               <button
                 type="button"
                 onClick={() => {
@@ -1238,7 +978,7 @@ export default function FilterBar({
 
           {/* Regular Field Condition Editor Popover */}
           {openDropdown === 'field-editor' && editingField && (
-            <div className="absolute left-[84px] top-[36px] w-[420px] bg-white border border-[#E5E6EB] rounded-[6px] shadow-xl p-4 z-40 space-y-3">
+            <div className="absolute left-[106px] top-[36px] w-[420px] bg-white border border-[#E5E6EB] rounded-[6px] shadow-xl p-4 z-40 space-y-3">
               <div className="text-[12.5px] font-medium text-[#1D2129] flex items-center justify-between">
                 <span>添加过滤条件：{editingField.label}</span>
                 <button
@@ -1319,7 +1059,7 @@ export default function FilterBar({
         </button>
         <button
           type="button"
-          onClick={onReset}
+          onClick={resetSelectors}
           className="h-[32px] w-full bg-[#EBEEF3] hover:bg-[#E0E4EC] active:bg-[#D5DAE4] text-[#1D2129] text-[12px] font-medium rounded-[4px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
         >
           <RotateCw className="w-3.5 h-3.5" />

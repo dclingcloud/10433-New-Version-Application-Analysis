@@ -1,5 +1,5 @@
 import TopRankingTable from './TopRankingTable';
-import SessionAnalysisViews from './SessionAnalysisViews';
+import SessionAnalysisViews, { matchesSessionFilters } from './SessionAnalysisViews';
 import {
   APP_SESSION_DATA,
   DNS_APP_SESSION_DATA,
@@ -8,6 +8,7 @@ import {
   DnsStatusSeriesPoint,
   DnsStatusSummaryRow,
   doesSessionLinkMatchFilter,
+  getAssociatedLinksForApps,
   DOMAIN_METRICS_DATA,
   FieldFilterCondition,
   FourTupleFilter,
@@ -55,12 +56,31 @@ export default function SubViews({
   const matchesLink = (linkName: string) =>
     doesSessionLinkMatchFilter(linkName, selectedLinks);
 
+  const sessions = activeProtocol === 'DNS' ? DNS_APP_SESSION_DATA : APP_SESSION_DATA;
+  const matchesSummary = (row: { url?: string; domain?: string; serverIp: string; app?: string }) => {
+    const direct = fieldFilters.filter(c =>
+      (row.url !== undefined && ['URL','url'].includes(c.field)) ||
+      (row.domain !== undefined && ['域名','domain'].includes(c.field)) ||
+      ['服务端IP','服务器IP','serverIp'].includes(c.field));
+    const remaining = fieldFilters.filter(c => !direct.includes(c));
+    if (direct.length && !row.serverIp.split(',').some(serverIp =>
+      matchesSessionFilters({...sessions[0], ...row, serverIp: serverIp.trim()}, direct, null))) return false;
+    // Summary rows have no interface column. All bound interfaces cover the full application.
+    const bound = getAssociatedLinksForApps(row.app ? [row.app] : selectedApps);
+    const covered = !selectedLinks.length || (bound.length > 0 && bound.every(name => selectedLinks.includes(name)));
+    if (!remaining.length && !fourTupleFilter && covered) return true;
+    return sessions.some(session =>
+      (row.url !== undefined ? session.url === row.url : session.domain === row.domain) &&
+      (!row.app || row.app === session.app) && matchesApp(session.app) && matchesLink(session.linkName) &&
+      matchesSessionFilters(session, remaining, fourTupleFilter));
+  };
+
   if (activeSubTab === 'URL分析') {
-    const rows = URL_METRICS_DATA.filter((r) => matchesApp(r.app));
+    const rows = URL_METRICS_DATA.filter((r) => matchesApp(r.app) && matchesSummary(r));
     return (
       <TopRankingTable
         mode="url"
-        urlRows={rows.length > 0 ? rows : URL_METRICS_DATA}
+        urlRows={rows}
         onSelectPrimaryItem={(url) => onDrillDownToAppSession('URL', url)}
       />
     );
@@ -70,7 +90,7 @@ export default function SubViews({
     return (
       <TopRankingTable
         mode="dns-domain"
-        dnsDomainRows={DNS_DOMAIN_METRICS_DATA}
+        dnsDomainRows={DNS_DOMAIN_METRICS_DATA.filter(matchesSummary)}
         onSelectPrimaryItem={(domain) => onDrillDownToAppSession('域名', domain)}
       />
     );
@@ -80,7 +100,7 @@ export default function SubViews({
     return (
       <TopRankingTable
         mode="domain"
-        domainRows={DOMAIN_METRICS_DATA}
+        domainRows={DOMAIN_METRICS_DATA.filter(matchesSummary)}
         onSelectPrimaryItem={(domain) => onDrillDownToAppSession('域名', domain)}
       />
     );

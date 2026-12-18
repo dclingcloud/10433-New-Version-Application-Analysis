@@ -393,6 +393,42 @@ function matchCondition(
   }
 }
 
+export function matchesSessionFilters(row: AppSessionRow, fieldFilters: FieldFilterCondition[], fourTupleFilter: FourTupleFilter | null) {
+      // 2. Field filters from top FilterBar (字段过滤)
+      for (const cond of fieldFilters) {
+        if (!matchCondition(row, cond.field, cond.operator, cond.value)) {
+          return false;
+        }
+      }
+
+      // 3. Four-tuple filter (请求四元组)
+      if (fourTupleFilter) {
+        const hasTuple =
+          fourTupleFilter.srcIp.trim() ||
+          fourTupleFilter.srcPort.trim() ||
+          fourTupleFilter.dstIp.trim() ||
+          fourTupleFilter.dstPort.trim();
+        if (hasTuple) {
+          const forwardMatch =
+            matchIpSpec(row.clientIp, fourTupleFilter.srcIp) &&
+            matchPortSpec(row.clientPort, fourTupleFilter.srcPort) &&
+            matchIpSpec(row.serverIp, fourTupleFilter.dstIp) &&
+            matchPortSpec(row.serverPort, fourTupleFilter.dstPort);
+
+          const reverseMatch =
+            fourTupleFilter.bidirectional &&
+            matchIpSpec(row.serverIp, fourTupleFilter.srcIp) &&
+            matchPortSpec(row.serverPort, fourTupleFilter.srcPort) &&
+            matchIpSpec(row.clientIp, fourTupleFilter.dstIp) &&
+            matchPortSpec(row.clientPort, fourTupleFilter.dstPort);
+
+          if (!forwardMatch && !reverseMatch) return false;
+        }
+      }
+
+  return true;
+}
+
 export default function SessionAnalysisViews({
   mode,
   protocol = 'HTTP',
@@ -467,37 +503,7 @@ export default function SessionAnalysisViews({
         if (!matchesText) return false;
       }
 
-      // 2. Field filters from top FilterBar (字段过滤)
-      for (const cond of fieldFilters) {
-        if (!matchCondition(row, cond.field, cond.operator, cond.value)) {
-          return false;
-        }
-      }
-
-      // 3. Four-tuple filter (请求四元组)
-      if (fourTupleFilter) {
-        const hasTuple =
-          fourTupleFilter.srcIp.trim() ||
-          fourTupleFilter.srcPort.trim() ||
-          fourTupleFilter.dstIp.trim() ||
-          fourTupleFilter.dstPort.trim();
-        if (hasTuple) {
-          const forwardMatch =
-            matchIpSpec(row.clientIp, fourTupleFilter.srcIp) &&
-            matchPortSpec(row.clientPort, fourTupleFilter.srcPort) &&
-            matchIpSpec(row.serverIp, fourTupleFilter.dstIp) &&
-            matchPortSpec(row.serverPort, fourTupleFilter.dstPort);
-
-          const reverseMatch =
-            fourTupleFilter.bidirectional &&
-            matchIpSpec(row.serverIp, fourTupleFilter.srcIp) &&
-            matchPortSpec(row.serverPort, fourTupleFilter.srcPort) &&
-            matchIpSpec(row.clientIp, fourTupleFilter.dstIp) &&
-            matchPortSpec(row.clientPort, fourTupleFilter.dstPort);
-
-          if (!forwardMatch && !reverseMatch) return false;
-        }
-      }
+      if (!matchesSessionFilters(row, fieldFilters, fourTupleFilter)) return false;
 
       // 4. Exact filter modal conditions (精确过滤 OR / AND)
       if (exactConditions.length > 0) {
