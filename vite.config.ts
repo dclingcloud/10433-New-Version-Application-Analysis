@@ -7,6 +7,22 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [
+      {
+        name: 'serve-10433-prototype',
+        apply: 'serve',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const pathname = req.url?.split('?')[0];
+            const file = path.resolve(server.config.root, 'dist/index.html');
+            if (server.config.server.port !== 10433 ||
+                !['/', '/index.html', '/dist/index.html'].includes(pathname || '') ||
+                !fs.existsSync(file)) return next();
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            fs.createReadStream(file).on('error', next).pipe(res);
+          });
+        },
+      },
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ so root-relative URLs like
